@@ -214,15 +214,60 @@ export async function fetchTrackAsCues(baseUrl) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * "0:15", "1:23:45" 같은 타임스탬프 문자열을 초로 변환.
+ * 타임스탬프 문자열을 초로 변환.
+ * 지원 표기: "0:15", "1:23:45" (화면 표시) / "15초", "1분 4초", "1시간 2분 5초" (접근성 라벨)
  */
 function parseTimestampToSec(ts) {
-  const parts = (ts ?? '').trim().split(':').map((p) => parseInt(p, 10));
+  const raw = (ts ?? '').trim();
+  if (!raw) return 0;
+
+  // 한국어 표기 — 접근성 라벨이 이 형태로 나온다
+  const ko = raw.match(/(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?\s*(?:(\d+)\s*초)?/);
+  if (ko && (ko[1] || ko[2] || ko[3])) {
+    return (+(ko[1] || 0)) * 3600 + (+(ko[2] || 0)) * 60 + (+(ko[3] || 0));
+  }
+
+  const parts = raw.split(':').map((p) => parseInt(p, 10));
   if (parts.length === 0 || parts.some(Number.isNaN)) return 0;
   if (parts.length === 1) return parts[0];
   if (parts.length === 2) return parts[0] * 60 + parts[1];
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return 0;
+}
+
+/**
+ * 자막 글 앞에 들러붙은 타임스탬프를 제거한다.
+ * 화면에는 "1:04" 로 보이지만 segment.textContent 에는 접근성 라벨 "1분 4초" 가
+ * 섞여 나오는 경우가 있어, 두 표기를 모두 지운다. 둘 다 붙은 경우도 있어 반복한다.
+ * @param {string} text
+ * @param {string} ts  타임스탬프 엘리먼트에서 읽은 값 (있으면 우선 제거)
+ */
+function stripLeadingTimestamp(text, ts) {
+  let out = (text ?? '').replace(/\s+/g, ' ').trim();
+  const TS_PATTERN =
+    /^(?:\d{1,2}(?::\d{2}){1,2}|(?:\d+\s*시간)?\s*(?:\d+\s*분)?\s*\d+\s*초)\s*/;
+  for (let i = 0; i < 3; i += 1) {
+    const before = out;
+    if (ts && out.startsWith(ts)) out = out.slice(ts.length).trim();
+    out = out.replace(TS_PATTERN, '').trim();
+    if (out === before) break;
+  }
+  return out;
+}
+
+/**
+ * endSec 이 비어 있는 cue 들을 다음 cue 의 startSec 으로 채운다.
+ * DOM 패널은 구간 길이를 주지 않으므로 이렇게 복원한다.
+ * @param {Array<{startSec:number, endSec:number, text:string}>} cues
+ */
+function fillEndSec(cues) {
+  for (let i = 0; i < cues.length; i += 1) {
+    const next = cues[i + 1];
+    if (next && next.startSec > cues[i].startSec) {
+      cues[i].endSec = next.startSec;
+    }
+  }
+  return cues;
 }
 
 /**
@@ -240,7 +285,7 @@ function readDomCues() {
   // ── 새 디자인 우선 시도 ───────────────────────────────────
   const newSegments = document.querySelectorAll('transcript-segment-view-model');
   if (newSegments.length > 0) {
-    return Array.from(newSegments)
+    const built = Array.from(newSegments)
       .map((seg) => {
         const tsEl =
           seg.querySelector('.ytwTranscriptSegmentViewModelTimestamp') ||
@@ -248,21 +293,19 @@ function readDomCues() {
         const ts = tsEl?.textContent?.trim() ?? '';
         // segment의 전체 텍스트에서 timestamp prefix 제거하는 방식이
         // 내부 text element class 이름 변경에 가장 견고함.
-        let text = (seg.textContent ?? '').replace(/\s+/g, ' ').trim();
-        if (ts && text.startsWith(ts)) {
-          text = text.slice(ts.length).trim();
-        }
+        const text = stripLeadingTimestamp(seg.textContent ?? '', ts);
         const startSec = parseTimestampToSec(ts);
         return { startSec, endSec: startSec, text };
       })
       .filter((c) => c.text);
+    return fillEndSec(built);
   }
 
   // ── 구 디자인 fallback ────────────────────────────────────
   const oldRenderers = document.querySelectorAll('ytd-transcript-segment-renderer');
   if (oldRenderers.length === 0) return [];
 
-  return Array.from(oldRenderers)
+  const oldBuilt = Array.from(oldRenderers)
     .map((r) => {
       const tsEl =
         r.querySelector('.segment-timestamp') ||
@@ -273,11 +316,12 @@ function readDomCues() {
         r.querySelector('yt-formatted-string') ||
         r.querySelector('[class*="segment-text"]');
       const ts = tsEl?.textContent?.trim() ?? '';
-      const text = (textEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
+      const text = stripLeadingTimestamp(textEl?.textContent ?? '', ts);
       const startSec = parseTimestampToSec(ts);
       return { startSec, endSec: startSec, text };
     })
     .filter((c) => c.text);
+  return fillEndSec(oldBuilt);
 }
 
 /**

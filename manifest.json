@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Video Collector",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "YouTube 시청 페이지에서 현재 영상의 메타(제목/채널/URL/업로드일시·경과시간) + 자막을 JSON 저장 또는 텍스트로 복사합니다. LLM 요약 입력 데이터 수집용.",
   "permissions": [
     "activeTab",
