@@ -16,7 +16,13 @@ LLM 요약 파이프라인의 **데이터 수집 단계** 도구. 피드/재생�
 - 영상 길이 (`durationSec`)
 - 자막 스크립트 (`transcript`) — 시간축 cues + LLM ingestion용 `fullText`
 
-자막 추출은 DOM 자막 패널이 아니라 YouTube 내부 캡션 API(`captionTracks → &fmt=json3`)를 직접 호출하므로 영상별 UI 차이에 영향받지 않음.
+자막 추출은 YouTube 내부 캡션 API(`captionTracks → &fmt=json3`)를 먼저 시도합니다.
+
+> ⚠️ **2026-12 기준** YouTube 는 이 주소에 빈 응답(HTTP 200, 본문 0바이트)을 돌려줍니다.
+> `json3` · `srv3` · 무파라미터 XML 모두, 콘텐츠 스크립트와 page world 양쪽 모두 같습니다.
+> 그래서 현재는 **DOM 자막 패널 폴백이 실질적인 기본 경로**입니다.
+> 어느 경로로 받았는지는 결과 JSON 의 `transcript.fetchError` 에 기록됩니다
+> (`API failed, used DOM panel …` = 폴백으로 성공).
 
 ## 출력 방식
 
@@ -49,14 +55,23 @@ DDD 도메인 구조 + 랄프루프(Ralph Loop) 실행 원칙.
 - 리뷰: `docs/reviews/`
 - 기술부채: `docs/tech-debt/`
 
-## 설치 (개발)
+## 설치
 
-1. Chrome → `chrome://extensions/` → Developer Mode ON
-2. "Load unpacked" → 이 폴더 선택
-3. 시청 페이지(`youtube.com/watch?v=...` 또는 `youtube.com/shorts/...`)에서 팝업 열기
-4. "현재 영상 수집 → JSON 저장" 클릭
+1. 이 저장소에서 초록색 **`Code` → `Download ZIP`** 으로 받아 압축을 풉니다
+   (또는 `git clone`)
+2. Chrome → `chrome://extensions/` → 개발자 모드 ON
+3. **"압축해제된 확장 프로그램을 로드"** → 압축 푼 폴더 선택
+4. 시청 페이지(`youtube.com/watch?v=...` 또는 `youtube.com/shorts/...`)에서 팝업 열기
+5. "현재 영상 수집 → JSON 저장" 클릭
 
-저장 경로: `Downloads/youtube-video-collector/<uploadDate>/<videoId>_<title>.json`
+저장 경로
+
+```
+Downloads/youtube-video-collector/<videoId>_<title>_<수집시각KST>.json   ← 단독 수집
+Downloads/youtube-video-collector/<재생목록명>/<NNN_title>_<수집시각>.json  ← 재생목록 컨텍스트
+```
+
+자막을 못 받은 경우 파일명 끝에 `_NO_TRANSCRIPT` 가 붙습니다. LLM 에 잘못 넣는 사고를 막기 위한 표시입니다.
 
 ## 진단 도구
 
