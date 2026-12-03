@@ -271,6 +271,19 @@ function fillEndSec(cues) {
 }
 
 /**
+ * 자막 패널이 두 개 떠 있으면 같은 자막을 두 번 긁는다.
+ * (실측: 626개 중 313개가 같은 내용의 반복, startSec 이 한 번 0으로 되돌아감)
+ * startSec 이 뒤로 가는 지점에서 자른다.
+ * @param {Array<{startSec:number}>} cues
+ */
+function cutAtRestart(cues) {
+  for (let i = 1; i < cues.length; i += 1) {
+    if (cues[i].startSec < cues[i - 1].startSec) return cues.slice(0, i);
+  }
+  return cues;
+}
+
+/**
  * 자막 패널의 segment들을 cue 배열로 변환.
  * 2가지 YouTube 레이아웃 지원:
  *   1. 새 디자인 (2026~): transcript-segment-view-model (web component)
@@ -283,7 +296,12 @@ function fillEndSec(cues) {
  */
 function readDomCues() {
   // ── 새 디자인 우선 시도 ───────────────────────────────────
-  const newSegments = document.querySelectorAll('transcript-segment-view-model');
+  // 패널이 두 개 떠 있을 수 있어 하나로 범위를 좁힌다
+  const panel =
+    document.querySelector('ytd-transcript-segment-list-renderer') ||
+    document.querySelector('ytd-transcript-renderer') ||
+    document;
+  const newSegments = panel.querySelectorAll('transcript-segment-view-model');
   if (newSegments.length > 0) {
     const built = Array.from(newSegments)
       .map((seg) => {
@@ -298,11 +316,11 @@ function readDomCues() {
         return { startSec, endSec: startSec, text };
       })
       .filter((c) => c.text);
-    return fillEndSec(built);
+    return fillEndSec(cutAtRestart(built));
   }
 
   // ── 구 디자인 fallback ────────────────────────────────────
-  const oldRenderers = document.querySelectorAll('ytd-transcript-segment-renderer');
+  const oldRenderers = panel.querySelectorAll('ytd-transcript-segment-renderer');
   if (oldRenderers.length === 0) return [];
 
   const oldBuilt = Array.from(oldRenderers)
@@ -321,7 +339,7 @@ function readDomCues() {
       return { startSec, endSec: startSec, text };
     })
     .filter((c) => c.text);
-  return fillEndSec(oldBuilt);
+  return fillEndSec(cutAtRestart(oldBuilt));
 }
 
 /**
