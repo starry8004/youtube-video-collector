@@ -1,0 +1,52 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Video Collector",
+  "version": "0.13.0",
+  "description": "YouTube 시청 페이지에서 현재 영상의 메타(제목/채널/URL/업로드일시·경과시간) + 자막을 JSON 저장 또는 텍스트로 복사합니다. LLM 요약 입력 데이터 수집용.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "downloads",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*.youtube.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/domains/playlist/*.js",
+        "src/domains/video/*.js",
+        "src/domains/transcript/*.js",
+        "src/domains/export/*.js",
+        "src/shared/*.js"
+      ],
+      "matches": ["https://*.youtube.com/*"]
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "YouTube Video Collector"
+  },
+  "commands": {
+    "collect-current-video": {
+      "description": "현재 YouTube 영상을 JSON으로 수집 (추천: F8 / Alt+Q — chrome://extensions/shortcuts 에서 직접 등록)"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

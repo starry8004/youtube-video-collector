@@ -1,0 +1,40 @@
+# Changelog
+
+이 파일은 `youtube-video-collector`의 버전별 변경 이력을 기록합니다.
+형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를 따르며,
+버전은 [유의적 버전(SemVer)](https://semver.org/lang/ko/)을 사용합니다.
+
+> 변경 시 규칙: 코드 변경 → 이 파일에 항목 추가 → `manifest.json`의 `version` 동기화.
+
+## [0.13.0] - 2026-06-15
+
+### Added
+- **텍스트로 복사** 기능. 팝업에 `📋 최근 수집을 텍스트로 복사` 버튼 추가 — LLM 채팅창에
+  바로 붙여넣는 텍스트 블록(`[영상제목] / [채널명] / [업로드일시] / [경과시간] / [영상링크] / [자막]`)을
+  클립보드로 복사. 자막은 `0:00 …`, 1시간 초과 시 `1:02:05 …` 형식의 타임스탬프 + 텍스트.
+- 최근 수집물의 텍스트 블록을 `chrome.storage.local`(`lastCopyText`)에 보관 — 팝업을 다시 열거나
+  **단축키로 수집한 영상**도 복사 대상에 포함.
+- `export/model.js`에 `composeVideoText(video, transcript)` 추가.
+
+## [0.12.0] - 2026-06-15
+
+### Added
+- 업로드 **일시**를 초·타임존까지 보존(예: `2026-05-28T04:21:49-07:00`). 기존에는 팝업이
+  날짜(`YYYY-MM-DD`)로만 표시하고 JSON도 정밀도를 활용하지 않았음.
+- JSON 출력에 `uploadDateKst`(KST 표시 문자열), `elapsedAtCollection`(수집 시각 기준 경과) 추가.
+- 팝업 "업로드" 행을 **KST 시:분:초 + 현재 기준 실시간 경과시간**으로 표시. 수집 기록 도트
+  툴팁/메타줄에도 경과시간 노출.
+- 공용 유틸 `src/shared/datetime.js`(`formatKst` / `elapsedKorean` / `computeUploadInfo`) 신설.
+
+### Changed
+- `video/repository.js`: `publishDate`/`uploadDate` 후보 중 **시각(`T..:..`)이 포함된 값을 우선**
+  선택(`pickPreciseDate`)하여 경과시간 계산 정확도 확보.
+
+## [0.11.7] - 이전 (pre-changelog)
+
+CHANGELOG 도입 이전 버전. DOM/캡션 API 기반 메타·자막 수집, 단축키 수집, 수집 기록 패널,
+JSON 저장 등 기본 기능 구현.
+
+[0.13.0]: #0130---2026-06-15
+[0.12.0]: #0120---2026-06-15
+[0.11.7]: #0117---이전-pre-changelog

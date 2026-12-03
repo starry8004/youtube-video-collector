@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>YouTube Video Collector</title>
+  <style>
+    body { font-family: -apple-system, "Segoe UI", sans-serif; width: 360px; padding: 12px; margin: 0; }
+    .header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+    h1 { font-size: 14px; margin: 0; }
+    .ver { font-size: 11px; color: #888; font-family: monospace; }
+    .status { font-size: 12px; color: #444; margin-bottom: 8px; min-height: 16px; }
+    .status.warn { color: #b85c00; }
+    .status.err  { color: #c00; }
+    .status.ok   { color: #060; font-weight: bold; }
+    .controls { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .controls label { font-size: 11px; color: #555; }
+    .controls select { font-size: 12px; padding: 2px 4px; }
+    button { width: 100%; padding: 9px; font-size: 13px; cursor: pointer; border-radius: 4px; border: 1px solid #888; background: #f7f7f7; font-weight: bold; }
+    button:hover:not(:disabled) { background: #eee; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary { background: #eef4ff; border-color: #9bb8e6; color: #1a4480; font-weight: normal; font-size: 12px; padding: 7px; }
+    button.secondary:hover:not(:disabled) { background: #dfeaff; }
+    button.secondary.copied { background: #e0f3e0; border-color: #6c6; color: #060; }
+    .last-label { font-size: 11px; color: #666; font-weight: bold; margin-top: 12px; margin-bottom: 4px; }
+    .meta { margin-top: 4px; padding: 8px 10px; background: #f5f5f5; border-radius: 4px; font-size: 11px; color: #333; line-height: 1.5; }
+    .meta b { color: #000; }
+    .meta .file { word-break: break-all; color: #060; font-family: monospace; font-size: 10px; }
+    .meta .summary { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; margin-bottom: 8px; }
+    .meta .summary.ok   { background: #e0f3e0; color: #060; }
+    .meta .summary.warn { background: #fff0d0; color: #840; }
+    .meta .summary.err  { background: #fde0e0; color: #a00; }
+    .meta .row { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
+    .meta .row .ind { font-size: 11px; flex-shrink: 0; }
+    .meta .row .lbl { font-weight: bold; color: #000; min-width: 48px; flex-shrink: 0; }
+    .meta .row .val { color: #333; flex: 1; word-break: break-word; }
+    .meta .row .val.mono { font-family: ui-monospace, Consolas, monospace; font-size: 10px; color: #060; }
+    .meta .row .val.err { color: #a00; }
+    .meta .row .val.muted { color: #888; }
+    .log { margin-top: 10px; max-height: 140px; overflow-y: auto; font-size: 11px; color: #555; border-top: 1px solid #eee; padding-top: 6px; }
+    .log div { padding: 1px 0; }
+    .history { margin-top: 10px; padding-top: 8px; border-top: 1px solid #eee; }
+    .history-header { display: flex; align-items: center; cursor: pointer; user-select: none; font-size: 12px; color: #444; font-weight: bold; gap: 4px; }
+    .history-header .caret { display: inline-block; color: #888; font-size: 9px; transition: transform .12s ease; }
+    .history-header.open .caret { transform: rotate(90deg); }
+    .history-header .count { color: #888; font-weight: normal; font-size: 11px; }
+    .history-list { margin-top: 6px; max-height: 260px; overflow-y: auto; }
+    .history-empty { color: #888; padding: 8px 4px; font-size: 11px; }
+    .h-entry { padding: 5px 4px; border-bottom: 1px solid #f3f3f3; font-size: 11px; line-height: 1.45; }
+    .h-entry:last-child { border-bottom: none; }
+    .h-entry:hover { background: #fafafa; }
+    .h-entry .title-row a { color: #06c; text-decoration: none; }
+    .h-entry .title-row a:hover { text-decoration: underline; }
+    .h-entry .meta-row { color: #999; font-size: 10px; margin-top: 1px; }
+    .h-entry .badge { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 9px; font-weight: bold; margin-right: 4px; vertical-align: 1px; }
+    .h-entry .badge.ok       { background: #e0f3e0; color: #060; }
+    .h-entry .badge.dom      { background: #fff0d0; color: #840; }
+    .h-entry .badge.fail     { background: #fde0e0; color: #a00; }
+    .h-entry .badge.noScript { background: #eee;    color: #666; }
+    .h-entry .dots { display: inline-flex; gap: 2px; margin-right: 6px; vertical-align: middle; }
+    .h-entry .dots .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; cursor: help; border: 1px solid rgba(0,0,0,0.1); }
+    .dot.ok    { background: #2c2; }
+    .dot.warn  { background: #fb0; }
+    .dot.err   { background: #d22; }
+    .dot.muted { background: #ccc; }
+    .h-entry .title-row { display: flex; align-items: center; gap: 2px; }
+    .h-entry .title-row .title-text { flex: 1; }
+    .history-actions { margin-top: 6px; display: flex; gap: 10px; }
+    .shortcut-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #555; margin-top: 8px; padding-top: 8px; border-top: 1px solid #eee; }
+    .kbd-label { color: #666; }
+    kbd { background: #f0f0f0; border: 1px solid #ccc; border-radius: 3px; padding: 2px 7px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; box-shadow: 0 1px 0 rgba(0,0,0,0.1); color: #222; }
+    kbd.unset { background: #fee; border-color: #f99; color: #a00; }
+    .link-btn { background: none; border: none; color: #06c; padding: 0; font-size: 11px; cursor: pointer; text-decoration: underline; width: auto; font-weight: normal; margin-left: auto; }
+    .link-btn:hover { color: #048; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>YouTube Video Collector</h1>
+    <span class="ver" id="version">v?.?.?</span>
+  </div>
+  <div class="status" id="status">상태 확인 중...</div>
+
+  <div class="controls">
+    <label for="lang">선호 자막 언어:</label>
+    <select id="lang">
+      <option value="ko" selected>한국어 (ko)</option>
+      <option value="en">English (en)</option>
+      <option value="ja">日本語 (ja)</option>
+      <option value="zh">中文 (zh)</option>
+    </select>
+  </div>
+
+  <button id="btn-collect" disabled>현재 영상 수집 → JSON 저장</button>
+  <button id="btn-copy-text" class="secondary" type="button" disabled style="margin-top:6px;">📋 최근 수집을 텍스트로 복사</button>
+
+  <div class="last-label" id="last-label" hidden>📋 최근 수집 결과</div>
+  <div class="meta" id="meta" hidden></div>
+  <div class="log" id="log"></div>
+
+  <div class="history">
+    <div class="history-header" id="history-toggle">
+      <span class="caret">▶</span>
+      <span>수집 기록</span>
+      <span class="count" id="history-count">(0)</span>
+    </div>
+    <div class="history-list" id="history-list" hidden></div>
+    <div class="history-actions" id="history-actions" hidden>
+      <button class="link-btn" id="btn-history-clear" type="button">전체 삭제</button>
+    </div>
+  </div>
+
+  <div class="shortcut-row">
+    <span class="kbd-label">단축키:</span>
+    <kbd id="shortcut-key" title="현재 등록된 단축키">—</kbd>
+    <button id="btn-edit-shortcut" class="link-btn" type="button">변경</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

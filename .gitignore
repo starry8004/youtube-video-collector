@@ -1,0 +1,19 @@
+# 수집 결과물 (사용자 데이터)
+output/
+data/
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db
+
+# 에디터
+.vscode/
+.idea/
+
+# 임시
+*.log
+*.tmp
+node_modules/
+
+# STOP은 추적 — error_log는 작업 흔적이므로 커밋
