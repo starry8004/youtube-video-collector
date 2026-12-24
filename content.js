@@ -16,7 +16,8 @@
     return await import(url);
   }
 
-  async function handleCollectCurrentVideo(preferredLanguage = 'ko') {
+  /** 수집만 (저장 X). 팝업·단축키·화면 버튼이 같이 쓴다. */
+  async function collectVideoData(preferredLanguage = 'ko') {
     const [videoMod, transcriptMod, commentMod] = await Promise.all([
       importDomain('src/domains/video/service.js'),
       importDomain('src/domains/transcript/service.js'),
@@ -33,17 +34,26 @@
         fetchError: `UNEXPECTED: ${e?.message ?? e}`,
       })),
     ]);
+    return { video, transcript, comments };
+  }
 
-    // 다운로드는 background에서 (chrome.downloads는 service worker 전용)
+  /** 저장 — 다운로드는 background에서 (chrome.downloads는 service worker 전용) */
+  async function exportVideoData({ video, transcript, comments }, { confirmSave = false } = {}) {
     const resp = await chrome.runtime.sendMessage({
       type: 'EXPORT_VIDEO_JSON',
       payload: { video, transcript, comments, sourcePlaylist: null },
+      confirmSave,
     });
     if (!resp?.ok) {
       throw new Error(`EXPORT_FAILED: ${resp?.error ?? 'unknown'}`);
     }
+    return resp;
+  }
 
-    return { video, transcript, comments, filename: resp.filename };
+  async function handleCollectCurrentVideo(preferredLanguage = 'ko') {
+    const data = await collectVideoData(preferredLanguage);
+    const resp = await exportVideoData(data);
+    return { ...data, filename: resp.filename };
   }
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -95,4 +105,207 @@
     })();
     return true; // async sendResponse
   });
+
+  // ════════════════════════════════════════════════════════════
+  // 화면 안 "이 영상 수집" 버튼 (v0.17.0)
+  //  - 툴바 팝업을 누를 수 없는 브라우저 자동화 도구도 페이지 안에서 수집·저장을 끝낼 수 있게.
+  //  - 고정 id: 버튼 #yvc-collect-current, 상태 #yvc-status (role=status, data-state)
+  //  - YouTube SPA: 영상 ID 가 바뀔 때마다(yt-navigate-finish + 1초 점검) 상태를 초기화하고, 수집 도중 영상이 바뀌면
+  //    그 결과는 저장하지도 표시하지도 않는다(세대 번호 navGen 으로 판별).
+  // ════════════════════════════════════════════════════════════
+
+  const BTN_ID = 'yvc-collect-current';
+  const STATUS_ID = 'yvc-status';
+  const BAR_ID = 'yvc-bar';
+  const STATE_TEXT = {
+    idle: '대기',
+    collecting: '수집 중…',
+    done: '완료',
+    duplicate: '이미 수집됨',
+    error: '실패',
+  };
+
+  let navGen = 0;                 // 영상 이동마다 +1
+  let ui = { state: 'idle', text: STATE_TEXT.idle, busy: false, forceNext: false, videoId: null };
+  let runningJob = null;          // 이전 영상에서 아직 돌고 있는 수집 (끝날 때까지 다음 수집을 미룸)
+
+  function watchVideoId() {
+    if (location.pathname !== '/watch') return null;
+    return new URLSearchParams(location.search).get('v');
+  }
+
+  function injectStyle() {
+    if (document.getElementById('yvc-style')) return;
+    const st = document.createElement('style');
+    st.id = 'yvc-style';
+    // YouTube 테마 변수 사용 → 라이트/다크 자동 대응 (변수가 없으면 뒤의 값)
+    st.textContent = `
+      #${BAR_ID}{display:flex;align-items:center;gap:10px;margin:8px 0 4px;font-family:Roboto,Arial,sans-serif;font-size:14px}
+      #${BTN_ID}{cursor:pointer;border:none;border-radius:18px;padding:0 16px;height:36px;font:500 14px Roboto,Arial,sans-serif;
+        background:var(--yt-spec-badge-chip-background,rgba(0,0,0,.05));color:var(--yt-spec-text-primary,#0f0f0f)}
+      html[dark] #${BTN_ID}{background:var(--yt-spec-badge-chip-background,rgba(255,255,255,.1));color:var(--yt-spec-text-primary,#f1f1f1)}
+      #${BTN_ID}:hover:not(:disabled){background:var(--yt-spec-button-chip-background-hover,rgba(0,0,0,.1))}
+      html[dark] #${BTN_ID}:hover:not(:disabled){background:var(--yt-spec-button-chip-background-hover,rgba(255,255,255,.2))}
+      #${BTN_ID}:disabled{cursor:default;opacity:.6}
+      #${BTN_ID}:focus-visible{outline:2px solid #3ea6ff;outline-offset:2px}
+      #${STATUS_ID}{color:var(--yt-spec-text-secondary,#606060)}
+      html[dark] #${STATUS_ID}{color:var(--yt-spec-text-secondary,#aaa)}
+      #${STATUS_ID}[data-state="done"]{color:#1e8e3e}
+      html[dark] #${STATUS_ID}[data-state="done"]{color:#81c995}
+      #${STATUS_ID}[data-state="error"]{color:#d93025}
+      html[dark] #${STATUS_ID}[data-state="error"]{color:#f28b82}
+      #${STATUS_ID}[data-state="duplicate"]{color:#b06000}
+      html[dark] #${STATUS_ID}[data-state="duplicate"]{color:#fdd663}
+    `;
+    document.head.appendChild(st);
+  }
+
+  /** 버튼 묶음을 제목 아래에 하나만 유지한다. YouTube 가 제목 영역을 다시 그리면 다시 붙인다. */
+  function ensureBar() {
+    const vid = watchVideoId();
+    const existing = document.getElementById(BAR_ID);
+    if (!vid) {
+      existing?.remove();
+      return;
+    }
+    const title = document.querySelector('ytd-watch-metadata #title');
+    if (!title) return; // 아직 안 그려짐 — 다음 틱에 다시
+    if (existing && existing.previousElementSibling === title) return;
+    existing?.remove();
+    // 혹시 남은 중복 제거 (id 는 문서에 하나만)
+    document.querySelectorAll(`#${BTN_ID}, #${STATUS_ID}`).forEach((n) => n.closest(`#${BAR_ID}`)?.remove());
+
+    injectStyle();
+    const bar = document.createElement('div');
+    bar.id = BAR_ID;
+    const btn = document.createElement('button');
+    btn.id = BTN_ID;
+    btn.type = 'button';
+    btn.addEventListener('click', onCollectButtonClick);
+    const status = document.createElement('span');
+    status.id = STATUS_ID;
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    bar.append(btn, status);
+    title.after(bar);
+    renderUi();
+  }
+
+  function renderUi() {
+    const btn = document.getElementById(BTN_ID);
+    const status = document.getElementById(STATUS_ID);
+    if (!btn || !status) return;
+    const label = ui.forceNext ? '다시 수집' : '이 영상 수집';
+    btn.textContent = label;
+    btn.setAttribute('aria-label', ui.forceNext ? '이 영상 다시 수집 (새 파일로 저장)' : '이 영상 수집');
+    btn.disabled = ui.busy;
+    btn.setAttribute('aria-busy', String(ui.busy));
+    status.dataset.state = ui.state;
+    status.dataset.videoId = ui.videoId ?? '';
+    status.textContent = ui.text;
+  }
+
+  function setUi(patch) {
+    ui = { ...ui, ...patch };
+    renderUi();
+  }
+
+  function resetUiForNavigation() {
+    navGen++;
+    ui = { state: 'idle', text: STATE_TEXT.idle, busy: false, forceNext: false, videoId: watchVideoId() };
+    renderUi();
+  }
+
+  /** 오류 코드를 짧은 한국어 이유로 */
+  function reasonOf(err) {
+    const m = String(err?.message ?? err);
+    if (m.includes('SAVE_NOT_CONFIRMED') || m.includes('EXPORT_FAILED')) return `저장 실패 (${m.replace(/^.*?: /, '').slice(0, 60)})`;
+    if (m.includes('Extension context invalidated')) return '확장앱이 다시 불러와짐 — 탭을 새로고침해 주세요';
+    if (m.startsWith('VIDEO_ID_NOT_FOUND')) return '영상 화면이 아님';
+    if (m.startsWith('YTPR') || m.startsWith('FETCH_YPR') || m.startsWith('HTTP_')) return '영상 정보를 못 받음';
+    return m.slice(0, 80);
+  }
+
+  async function onCollectButtonClick() {
+    if (ui.busy) return;
+    const myGen = navGen;
+    const vid = watchVideoId();
+    if (!vid) return;
+    const force = ui.forceNext;
+    const stillHere = () => navGen === myGen && watchVideoId() === vid;
+
+    setUi({ busy: true, state: 'collecting', text: STATE_TEXT.collecting, forceNext: false, videoId: vid });
+
+    const job = (async () => {
+      // 이전 영상의 수집이 아직 돌고 있으면 끝날 때까지 기다린다 (자막 패널을 같이 건드리지 않게)
+      if (runningJob) await runningJob.catch(() => {});
+
+      // 1) 이미 수집됨? (다시 수집을 누른 경우는 건너뜀)
+      if (!force) {
+        const found = await chrome.runtime.sendMessage({ type: 'FIND_SAVED_VIDEO', videoId: vid }).catch(() => null);
+        if (!stillHere()) return;
+        if (found?.path) {
+          setUi({ busy: false, state: 'duplicate', text: STATE_TEXT.duplicate, forceNext: true });
+          return;
+        }
+      }
+
+      // 2) 수집
+      const { preferredLanguage } = await chrome.storage.local.get('preferredLanguage').catch(() => ({}));
+      const data = await collectVideoData(preferredLanguage || 'ko');
+      // 수집 도중 영상이 바뀌었으면 섞였을 수 있다 → 저장도 표시도 하지 않는다
+      if (!stillHere() || data.video.videoId !== vid) return;
+
+      // 3) 저장 (디스크에 쓰인 것까지 확인)
+      await exportVideoData(data, { confirmSave: true });
+      if (!stillHere()) return; // 저장은 올바른 영상으로 끝남. 화면만 이미 다른 영상
+
+      const cues = data.transcript.cues?.length ?? 0;
+      if (cues > 0) {
+        setUi({ busy: false, state: 'done', text: STATE_TEXT.done });
+      } else {
+        // 메타·설명·댓글은 기존 규칙대로 _NO_TRANSCRIPT 파일로 저장된 상태
+        const err = String(data.transcript.fetchError ?? '');
+        const noTrack = !err || err.includes('NO_CAPTION_TRACKS');
+        setUi({
+          busy: false,
+          state: 'error',
+          text: noTrack ? '실패: 스크립트 없음' : '실패: 스크립트를 가져오지 못함',
+        });
+      }
+    })();
+
+    runningJob = job;
+    try {
+      await job;
+    } catch (err) {
+      if (stillHere()) setUi({ busy: false, state: 'error', text: `실패: ${reasonOf(err)}` });
+    } finally {
+      if (runningJob === job) runningJob = null;
+      // 영상이 바뀌어 결과를 버린 경우 — 새 영상 UI 는 이미 초기화됨(busy=false)
+    }
+  }
+
+  function startInPageButton() {
+    document.addEventListener('yt-navigate-finish', () => {
+      // 같은 영상 안에서 navigate 가 다시 오는 경우(타임스탬프 클릭 등)는 상태 유지
+      if (ui.videoId !== watchVideoId()) resetUiForNavigation();
+      ensureBar();
+    });
+    // 제목 영역이 늦게 그려지거나 다시 그려지는 경우 대비 — id 조회 1회라 비용이 작다
+    const timer = setInterval(() => {
+      // 확장앱을 다시 불러오면 이 사본은 끊긴다 → 내 버튼을 치우고 멈춘다 (새 사본이 다시 붙인다)
+      if (!chrome.runtime?.id) {
+        clearInterval(timer);
+        document.getElementById(BAR_ID)?.remove();
+        return;
+      }
+      if (ui.videoId !== watchVideoId()) resetUiForNavigation();
+      ensureBar();
+    }, 1000);
+    ui.videoId = watchVideoId();
+    ensureBar();
+  }
+
+  startInPageButton();
 })();

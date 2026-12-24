@@ -4,7 +4,7 @@
 //  - 단축키(Alt+Shift+A) 처리 — content script 자동 주입 + 수집 트리거
 //  - 확장앱 아이콘 뱃지로 단축키 실행 피드백 (... → ✓ / !)
 
-import { saveVideoAsJson } from './src/domains/export/service.js';
+import { saveVideoAsJson, saveVideoAsJsonConfirmed, findSavedVideoFile } from './src/domains/export/service.js';
 import { composeVideoText } from './src/domains/export/model.js';
 
 // "텍스트로 복사"용 — 가장 최근 수집 영상의 텍스트 블록을 보관하는 storage 키.
@@ -127,7 +127,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       switch (message?.type) {
         case 'EXPORT_VIDEO_JSON': {
           const { video, transcript, comments, sourcePlaylist } = message.payload;
-          const filename = await saveVideoAsJson(video, transcript, sourcePlaylist ?? null, comments ?? null);
+          // confirmSave: 화면 버튼(v0.17.0)만 켠다 — 파일이 디스크에 다 쓰인 뒤에 응답.
+          // 팝업·단축키는 예전처럼 다운로드 시작까지만 기다린다.
+          let filename, savedPath = null;
+          if (message.confirmSave) {
+            ({ filename, path: savedPath } = await saveVideoAsJsonConfirmed(video, transcript, sourcePlaylist ?? null, comments ?? null));
+          } else {
+            filename = await saveVideoAsJson(video, transcript, sourcePlaylist ?? null, comments ?? null);
+          }
           await appendLogEntry(video, transcript, filename, comments ?? null);
 
           // LLM 붙여넣기용 텍스트 블록 — 최신 것 1개를 storage에 보관 ("텍스트로 복사")
@@ -141,7 +148,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             },
           }).catch(() => {});
 
-          sendResponse({ ok: true, filename, copyText });
+          sendResponse({ ok: true, filename, savedPath, copyText });
+          return;
+        }
+
+        case 'FIND_SAVED_VIDEO': {
+          // 화면 버튼의 "이미 수집됨" 판정 — 다운로드 기록에서 이 영상의 JSON(자막 있는 것) 찾기
+          const path = message.videoId ? await findSavedVideoFile(message.videoId) : null;
+          sendResponse({ ok: true, path });
           return;
         }
 

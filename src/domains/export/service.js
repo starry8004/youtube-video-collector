@@ -2,7 +2,9 @@
 // export 비즈니스 규칙 — 영상별 JSON 파일 저장 흐름 조립.
 
 import { composeVideoExport } from './model.js';
-import { downloadJson, sanitizeFilename } from './repository.js';
+import { downloadJson, sanitizeFilename, waitForDownloadComplete, findSavedVideoFile } from './repository.js';
+
+export { findSavedVideoFile };
 
 /**
  * KST(UTC+9) 기준 작업 시각을 YYYYMMDD-HHMMSS 형식으로 반환.
@@ -36,6 +38,23 @@ function kstStamp() {
  * @returns {Promise<string>} 저장된 파일 경로(상대)
  */
 export async function saveVideoAsJson(video, transcript, sourcePlaylist = null, comments = null) {
+  const { filename } = await startVideoJsonDownload(video, transcript, sourcePlaylist, comments);
+  return filename;
+}
+
+/**
+ * saveVideoAsJson 과 같은 파일을 저장하되, 디스크에 다 쓰일 때까지 기다린다 (화면 버튼용, v0.17.0).
+ * 저장이 확인되지 않으면 throw — 호출처가 "완료"를 표시하지 않게.
+ * @returns {Promise<{filename:string, path:string}>}
+ */
+export async function saveVideoAsJsonConfirmed(video, transcript, sourcePlaylist = null, comments = null) {
+  const { filename, downloadId } = await startVideoJsonDownload(video, transcript, sourcePlaylist, comments);
+  const done = await waitForDownloadComplete(downloadId);
+  if (!done.ok) throw new Error(`SAVE_NOT_CONFIRMED: ${done.error}`);
+  return { filename, path: done.path };
+}
+
+async function startVideoJsonDownload(video, transcript, sourcePlaylist, comments) {
   const exportObj = composeVideoExport(video, transcript, sourcePlaylist, comments);
   const stamp = kstStamp();
 
@@ -58,6 +77,6 @@ export async function saveVideoAsJson(video, transcript, sourcePlaylist = null, 
     filename = `youtube-video-collector/${file}${suffix}.json`;
   }
 
-  await downloadJson(exportObj, filename);
-  return filename;
+  const downloadId = await downloadJson(exportObj, filename);
+  return { filename, downloadId };
 }
