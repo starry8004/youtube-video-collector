@@ -138,6 +138,8 @@
   }
 
   const POS_KEY = 'inPageButtonPos'; // 끌어서 옮긴 위치 {x, y} (왼쪽 위 기준 px)
+  const MIN_KEY = 'inPageButtonMin'; // 최소화 여부
+  let minimized = false;
 
   function injectStyle() {
     if (document.getElementById('yvc-style')) return;
@@ -160,6 +162,15 @@
       #${BTN_ID}:disabled{cursor:default;opacity:.6}
       #${BTN_ID}:focus-visible{outline:2px solid #3ea6ff;outline-offset:2px}
       #yvc-name{font-size:12px;font-weight:500;opacity:.7;white-space:nowrap;margin-right:2px}
+      #yvc-min{cursor:pointer;border:none;background:none;color:inherit;opacity:.55;font:500 16px/1 Roboto,Arial,sans-serif;
+        width:24px;height:24px;border-radius:12px;padding:0}
+      #yvc-min:hover,#yvc-min:focus-visible{opacity:1;background:rgba(127,127,127,.15)}
+      /* 최소화: 이름 숨김, 버튼은 "수집"으로 짧게, 상태는 색 점 (글자는 남겨 두어 자동화 도구가 읽을 수 있게) */
+      #${BAR_ID}.yvc-min{gap:4px;padding:4px 6px 4px 2px}
+      #${BAR_ID}.yvc-min #yvc-name{display:none}
+      #${BAR_ID}.yvc-min #${BTN_ID}{height:28px;padding:0 10px;font-size:13px}
+      #${BAR_ID}.yvc-min #${STATUS_ID}{font-size:0;min-width:0;display:inline-flex}
+      #${BAR_ID}.yvc-min #${STATUS_ID}::before{content:'';width:9px;height:9px;border-radius:50%;background:currentColor}
       #${STATUS_ID}{color:#606060;min-width:2em}
       html[dark] #${STATUS_ID}{color:#aaa}
       #${STATUS_ID}[data-state="done"]{color:#1e8e3e}
@@ -245,10 +256,22 @@
     status.id = STATUS_ID;
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
-    bar.append(handle, name, btn, status);
+    const min = document.createElement('button');
+    min.id = 'yvc-min';
+    min.type = 'button';
+    min.addEventListener('click', () => {
+      minimized = !minimized;
+      chrome.storage.local.set({ [MIN_KEY]: minimized }).catch(() => {});
+      renderUi();
+      const r = bar.getBoundingClientRect(); // 크기가 바뀌어도 화면 안에
+      if (bar.style.left) placeBar(bar, r.left, r.top);
+    });
+    bar.append(handle, name, btn, status, min);
     document.body.append(bar);
     makeDraggable(bar, handle);
-    chrome.storage.local.get(POS_KEY).then((got) => {
+    chrome.storage.local.get([POS_KEY, MIN_KEY]).then((got) => {
+      minimized = Boolean(got?.[MIN_KEY]);
+      renderUi();
       const pos = got?.[POS_KEY];
       if (pos && document.body.contains(bar)) placeBar(bar, pos.x, pos.y);
     }).catch(() => {});
@@ -259,7 +282,17 @@
     const btn = document.getElementById(BTN_ID);
     const status = document.getElementById(STATUS_ID);
     if (!btn || !status) return;
-    const label = ui.forceNext ? '다시 수집' : '이 영상 수집';
+    const bar = document.getElementById(BAR_ID);
+    bar?.classList.toggle('yvc-min', minimized);
+    const min = document.getElementById('yvc-min');
+    if (min) {
+      min.textContent = minimized ? '+' : '–';
+      min.title = minimized ? '펼치기' : '최소화';
+      min.setAttribute('aria-label', minimized ? '막대 펼치기' : '막대 최소화');
+      min.setAttribute('aria-expanded', String(!minimized));
+    }
+    if (bar) bar.title = minimized ? `Video Collector — ${ui.text}` : '';
+    const label = ui.forceNext ? (minimized ? '다시' : '다시 수집') : (minimized ? '수집' : '이 영상 수집');
     btn.textContent = label;
     btn.setAttribute('aria-label', ui.forceNext ? '이 영상 다시 수집 (새 파일로 저장)' : '이 영상 수집');
     btn.disabled = ui.busy;
