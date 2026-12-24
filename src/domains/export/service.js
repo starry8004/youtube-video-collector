@@ -32,10 +32,11 @@ function kstStamp() {
  * @param {import('../video/model.js').Video} video
  * @param {import('../transcript/model.js').Transcript} transcript
  * @param {{playlistId:string, playlistTitle:string, position:number}|null} [sourcePlaylist=null]
+ * @param {import('../comment/model.js').CommentSection|null} [comments=null]
  * @returns {Promise<string>} 저장된 파일 경로(상대)
  */
-export async function saveVideoAsJson(video, transcript, sourcePlaylist = null) {
-  const exportObj = composeVideoExport(video, transcript, sourcePlaylist);
+export async function saveVideoAsJson(video, transcript, sourcePlaylist = null, comments = null) {
+  const exportObj = composeVideoExport(video, transcript, sourcePlaylist, comments);
   const stamp = kstStamp();
 
   // 자막이 비어있으면 (fetch 실패 OR 영상이 자막 트랙 미보유) 파일명에 명시.

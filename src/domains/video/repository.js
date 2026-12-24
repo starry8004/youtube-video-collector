@@ -67,5 +67,15 @@ export function extractVideoMetaFromYtpr(ypr) {
     // 초·타임존 포함 ISO를 그대로 보존 (날짜로 깎지 않음)
     uploadDate: pickPreciseDate(mfr.publishDate, mfr.uploadDate),
     durationSec: parseInt(vd.lengthSeconds ?? '0', 10),
+    // 더보기 원문. 화면에선 링크가 "…/r..." 로 잘려 보이지만 여기엔 전체 주소가 들어 있다.
+    description: vd.shortDescription ?? mfr.description?.simpleText ?? '',
+    viewCount: toIntOrNull(vd.viewCount ?? mfr.viewCount),
+    keywords: Array.isArray(vd.keywords) ? vd.keywords : [],
+    category: mfr.category ?? '',
   };
+}
+
+function toIntOrNull(v) {
+  const n = parseInt(v ?? '', 10);
+  return Number.isFinite(n) ? n : null;
 }

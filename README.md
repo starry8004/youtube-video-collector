@@ -15,6 +15,9 @@ LLM 요약 파이프라인의 **데이터 수집 단계** 도구. 피드/재생�
   - `elapsedAtCollection` — 수집 시각 기준 경과 (예: `17일 14시간 17분 전`)
 - 영상 길이 (`durationSec`)
 - 자막 스크립트 (`transcript`) — 시간축 cues + LLM ingestion용 `fullText`
+- 설명란(더보기) (`description` · `descriptionLinks` · `chapters`) — 잘리지 않은 링크 전체 주소, 목차 자동 분리. 조회수·카테고리·태그도 함께.
+- 댓글 (`comments`) — **인기순 최상위 댓글, 최대 1천 개**. 작성자·본문·좋아요·답글 수·작성 시점·고정/하트 여부.
+  답글 본문은 수집하지 않음. `totalCount`(YouTube 표시 숫자)는 답글 포함.
 
 자막 추출은 YouTube 내부 캡션 API(`captionTracks → &fmt=json3`)를 먼저 시도합니다.
 
@@ -28,7 +31,7 @@ LLM 요약 파이프라인의 **데이터 수집 단계** 도구. 피드/재생�
 
 1. **JSON 저장** — `현재 영상 수집 → JSON 저장` (기본). 위 항목 전체를 평탄한 JSON으로.
 2. **텍스트로 복사** — `📋 최근 수집을 텍스트로 복사`. LLM 채팅창에 바로 붙여넣는 텍스트 블록
-   (`[영상제목] / [채널명] / [업로드일시] / [경과시간] / [영상링크] / [자막]`). 단축키로 수집한
+   (`[영상제목] / [채널명] / [업로드일시] / [경과시간] / [조회수] / [영상링크] / [설명] / [자막] / [댓글]`). 단축키로 수집한
    영상도 복사 대상에 포함됨.
 
 ## 도메인 구조 (DDD)
@@ -37,6 +40,7 @@ LLM 요약 파이프라인의 **데이터 수집 단계** 도구. 피드/재생�
 src/domains/
   video/         — 현재 영상 메타데이터 (ytInitialPlayerResponse 파싱)
   transcript/    — 자막 (captionTracks → json3 fetch)
+  comment/       — 댓글 (InnerTube /youtubei/v1/next, 인기순 최대 1천 개)
   export/        — JSON 파일 저장 / 다운로드
   playlist/      — (deferred) 미래 batch 모드용 스캐폴드
 ```

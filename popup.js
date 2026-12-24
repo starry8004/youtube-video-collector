@@ -75,7 +75,7 @@ function detectVideoIdFromTabUrl(url) {
 async function onCollectClick() {
   if (!activeTabId) return;
   $btn.disabled = true;
-  setStatus('수집 중...');
+  setStatus('수집 중... (인기 댓글 최대 1천 개 포함, 20–30초 걸릴 수 있음)');
   log(`COLLECT_CURRENT_VIDEO 전송 (videoId=${activeVideoId}, lang=${$lang.value})`);
 
   // content script 보장
@@ -109,7 +109,7 @@ async function onCollectClick() {
   if (reds > 0) setStatus(`⚠ 저장됨 (${reds}개 항목 누락)`, 'warn');
   else setStatus('✓ 저장 완료', 'ok');
 
-  log(`✓ ${s.title} — cues=${s.transcriptCues}, lang=${s.transcriptLanguage || '-'}`);
+  log(`✓ ${s.title} — cues=${s.transcriptCues}, lang=${s.transcriptLanguage || '-'}, 댓글=${s.commentCount ?? 0}`);
   await refreshCopyButton();
   $btn.disabled = false;
 }
@@ -225,6 +225,19 @@ function renderMeta(s, filename) {
 
   rows.push(mkRow(fmtDuration(s.durationSec), '길이', '길이 정보 없음'));
 
+  // 설명란(더보기) — 예전 기록(필드 없음)은 표시 안 함. 설명이 없는 영상도 있어 빨강 대신 회색
+  if (s.descriptionLength !== undefined) {
+    if (s.descriptionLength > 0) {
+      const extra = [
+        s.descriptionLinks ? `링크 ${s.descriptionLinks}` : '',
+        s.chapterCount ? `목차 ${s.chapterCount}` : '',
+      ].filter(Boolean).join(' · ');
+      rows.push({ ind: '🟢', lbl: '설명', val: `${s.descriptionLength.toLocaleString('ko-KR')}자${extra ? ' · ' + extra : ''}` });
+    } else {
+      rows.push({ ind: '⚪', lbl: '설명', val: '설명란 비어 있음', cls: 'muted' });
+    }
+  }
+
   // 자막 — 4단계 상태
   let trInd, trVal, trCls = '';
   if (s.hasTranscript) {
@@ -243,6 +256,26 @@ function renderMeta(s, filename) {
     trCls = 'muted';
   }
   rows.push({ ind: trInd, lbl: '자막', val: trVal, cls: trCls });
+
+  // 댓글 — 인기순 최대 1천 개. 예전 기록(필드 없음)은 표시 안 함
+  if (s.commentCount !== undefined) {
+    const total = s.commentTotal != null ? ` / 답글 포함 전체 ${Number(s.commentTotal).toLocaleString('ko-KR')}` : '';
+    if (s.commentCount > 0) {
+      const partial = s.commentError ? ' · 부분 수집' : '';
+      rows.push({
+        ind: s.commentError ? '🟡' : '🟢',
+        lbl: '댓글',
+        val: `${s.commentCount}개 (인기순${s.commentTruncated ? ', 1천 개에서 자름' : ''}${total})${partial}`,
+      });
+    } else if (s.commentError) {
+      const off = String(s.commentError).startsWith('NO_COMMENT_SECTION');
+      rows.push(off
+        ? { ind: '⚪', lbl: '댓글', val: '댓글 사용 중지 또는 없음', cls: 'muted' }
+        : { ind: '🟡', lbl: '댓글', val: `실패: ${String(s.commentError).slice(0, 100)}`, cls: 'err' });
+    } else {
+      rows.push({ ind: '⚪', lbl: '댓글', val: '댓글 없음', cls: 'muted' });
+    }
+  }
 
   // 파일 경로 (인디케이터는 📁)
   rows.push({ ind: '📁', lbl: '파일', val: filename, cls: 'mono' });
@@ -300,11 +333,18 @@ function logEntryToSummary(e) {
     videoUrl: e.videoUrl,
     uploadDate: e.uploadDate,
     durationSec: e.durationSec,
+    descriptionLength: e.descriptionLength,
+    descriptionLinks: e.descriptionLinks,
+    chapterCount: e.chapterCount,
     hasTranscript: (e.transcriptCues ?? 0) > 0,
     transcriptCues: e.transcriptCues ?? 0,
     transcriptLanguage: e.transcriptLanguage,
     transcriptIsAuto: e.transcriptIsAuto,
     transcriptError: e.fetchError ?? null,
+    commentCount: e.commentCount,
+    commentTotal: e.commentTotal ?? null,
+    commentTruncated: e.commentTotal != null && e.commentCount >= 1000,
+    commentError: e.commentError ?? null,
   };
 }
 
@@ -443,7 +483,8 @@ function renderHistoryEntry(e) {
   const langPart = e.transcriptLanguage
     ? `${escapeHtml(e.transcriptLanguage)}${e.transcriptIsAuto ? ' auto' : ''}`
     : '';
-  const cuePart = e.transcriptCues > 0 ? ` · ${e.transcriptCues}cue` : '';
+  const cuePart = (e.transcriptCues > 0 ? ` · ${e.transcriptCues}cue` : '')
+    + (e.commentCount > 0 ? ` · 💬${e.commentCount}` : '');
   const errorHint = e.status === 'fail' && e.fetchError
     ? ` · <span title="${escapeHtml(e.fetchError)}" style="color:#a00;cursor:help">⚠ 자막 fetch 실패 사유</span>`
     : '';
