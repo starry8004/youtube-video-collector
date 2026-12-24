@@ -8,8 +8,11 @@
 // (manifest의 web_accessible_resources에 src/domains/**/*.js 노출 필요)
 
 (() => {
-  if (window.__YPC_CONTENT_LOADED__) return;
-  window.__YPC_CONTENT_LOADED__ = true;
+  // 확장앱을 새로고침하면 페이지에 이전 사본의 표시가 남는다(같은 isolated world).
+  // 그 사본이 끊겼으면(chrome.runtime.id 없음) 새 사본이 이어받는다.
+  const prevAlive = window.__YPC_CONTENT_LOADED__;
+  if ((typeof prevAlive === 'function' && prevAlive())) return;
+  window.__YPC_CONTENT_LOADED__ = () => Boolean(chrome.runtime?.id);
 
   async function importDomain(relPath) {
     const url = chrome.runtime.getURL(relPath);
@@ -107,7 +110,7 @@
   });
 
   // ════════════════════════════════════════════════════════════
-  // 화면 안 "이 영상 수집" 버튼 (v0.17.0)
+  // 화면 안 "이 영상 수집" 버튼 (v0.17.0, v0.18.0부터 떠 있는 막대 · 끌어서 이동)
   //  - 툴바 팝업을 누를 수 없는 브라우저 자동화 도구도 페이지 안에서 수집·저장을 끝낼 수 있게.
   //  - 고정 id: 버튼 #yvc-collect-current, 상태 #yvc-status (role=status, data-state)
   //  - YouTube SPA: 영상 ID 가 바뀔 때마다(yt-navigate-finish + 1초 점검) 상태를 초기화하고, 수집 도중 영상이 바뀌면
@@ -134,22 +137,30 @@
     return new URLSearchParams(location.search).get('v');
   }
 
+  const POS_KEY = 'inPageButtonPos'; // 끌어서 옮긴 위치 {x, y} (왼쪽 위 기준 px)
+
   function injectStyle() {
     if (document.getElementById('yvc-style')) return;
     const st = document.createElement('style');
     st.id = 'yvc-style';
-    // YouTube 테마 변수 사용 → 라이트/다크 자동 대응 (변수가 없으면 뒤의 값)
+    // 화면에 떠 있는 작은 막대. 라이트/다크는 YouTube 의 html[dark] 로 가른다.
     st.textContent = `
-      #${BAR_ID}{display:flex;align-items:center;gap:10px;margin:8px 0 4px;font-family:Roboto,Arial,sans-serif;font-size:14px}
-      #${BTN_ID}{cursor:pointer;border:none;border-radius:18px;padding:0 16px;height:36px;font:500 14px Roboto,Arial,sans-serif;
-        background:var(--yt-spec-badge-chip-background,rgba(0,0,0,.05));color:var(--yt-spec-text-primary,#0f0f0f)}
-      html[dark] #${BTN_ID}{background:var(--yt-spec-badge-chip-background,rgba(255,255,255,.1));color:var(--yt-spec-text-primary,#f1f1f1)}
-      #${BTN_ID}:hover:not(:disabled){background:var(--yt-spec-button-chip-background-hover,rgba(0,0,0,.1))}
-      html[dark] #${BTN_ID}:hover:not(:disabled){background:var(--yt-spec-button-chip-background-hover,rgba(255,255,255,.2))}
+      #${BAR_ID}{position:fixed;right:24px;bottom:24px;z-index:2300;display:flex;align-items:center;gap:8px;
+        padding:6px 10px 6px 4px;border-radius:22px;font:14px Roboto,Arial,sans-serif;
+        background:#fff;color:#0f0f0f;border:1px solid rgba(0,0,0,.15);box-shadow:0 4px 14px rgba(0,0,0,.18)}
+      html[dark] #${BAR_ID}{background:#212121;color:#f1f1f1;border-color:rgba(255,255,255,.2);box-shadow:0 4px 14px rgba(0,0,0,.5)}
+      #yvc-drag{cursor:grab;border:none;background:none;color:inherit;opacity:.55;font-size:16px;line-height:1;
+        padding:6px 4px;border-radius:8px;touch-action:none}
+      #yvc-drag:active{cursor:grabbing}
+      #yvc-drag:hover,#yvc-drag:focus-visible{opacity:1;background:rgba(127,127,127,.15)}
+      #${BTN_ID}{cursor:pointer;border:none;border-radius:16px;padding:0 14px;height:32px;font:500 14px Roboto,Arial,sans-serif;
+        background:#065fd4;color:#fff}
+      html[dark] #${BTN_ID}{background:#3ea6ff;color:#0f0f0f}
+      #${BTN_ID}:hover:not(:disabled){filter:brightness(1.1)}
       #${BTN_ID}:disabled{cursor:default;opacity:.6}
       #${BTN_ID}:focus-visible{outline:2px solid #3ea6ff;outline-offset:2px}
-      #${STATUS_ID}{color:var(--yt-spec-text-secondary,#606060)}
-      html[dark] #${STATUS_ID}{color:var(--yt-spec-text-secondary,#aaa)}
+      #${STATUS_ID}{color:#606060;min-width:2em}
+      html[dark] #${STATUS_ID}{color:#aaa}
       #${STATUS_ID}[data-state="done"]{color:#1e8e3e}
       html[dark] #${STATUS_ID}[data-state="done"]{color:#81c995}
       #${STATUS_ID}[data-state="error"]{color:#d93025}
@@ -160,7 +171,46 @@
     document.head.appendChild(st);
   }
 
-  /** 버튼 묶음을 제목 아래에 하나만 유지한다. YouTube 가 제목 영역을 다시 그리면 다시 붙인다. */
+  /** 화면 안에 들어오게 위치를 맞춰 left/top 으로 고정 */
+  function placeBar(bar, x, y) {
+    const r = bar.getBoundingClientRect();
+    const nx = Math.min(Math.max(0, x), window.innerWidth - r.width);
+    const ny = Math.min(Math.max(0, y), window.innerHeight - r.height);
+    Object.assign(bar.style, { left: `${nx}px`, top: `${ny}px`, right: 'auto', bottom: 'auto' });
+    return { x: Math.round(nx), y: Math.round(ny) };
+  }
+
+  /** ⠿ 손잡이: 마우스로 끌거나, 포커스 후 화살표 키로 20px 씩 옮긴다. 놓으면 위치 저장. */
+  function makeDraggable(bar, handle) {
+    const save = (pos) => chrome.storage.local.set({ [POS_KEY]: pos }).catch(() => {});
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const r = bar.getBoundingClientRect();
+      const dx = e.clientX - r.left, dy = e.clientY - r.top;
+      handle.setPointerCapture(e.pointerId);
+      let last = null;
+      const move = (ev) => { last = placeBar(bar, ev.clientX - dx, ev.clientY - dy); };
+      const up = () => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+        if (last) save(last);
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+    handle.addEventListener('keydown', (e) => {
+      const d = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key];
+      if (!d) return;
+      e.preventDefault();
+      const r = bar.getBoundingClientRect();
+      save(placeBar(bar, r.left + d[0], r.top + d[1]));
+    });
+  }
+
+  /** 떠 있는 막대를 영상 화면에서만 하나 유지한다 (v0.18.0: 제목 아래 고정 → 플로팅) */
   function ensureBar() {
     const vid = watchVideoId();
     const existing = document.getElementById(BAR_ID);
@@ -168,16 +218,21 @@
       existing?.remove();
       return;
     }
-    const title = document.querySelector('ytd-watch-metadata #title');
-    if (!title) return; // 아직 안 그려짐 — 다음 틱에 다시
-    if (existing && existing.previousElementSibling === title) return;
-    existing?.remove();
+    if (existing) return;
     // 혹시 남은 중복 제거 (id 는 문서에 하나만)
-    document.querySelectorAll(`#${BTN_ID}, #${STATUS_ID}`).forEach((n) => n.closest(`#${BAR_ID}`)?.remove());
+    document.querySelectorAll(`#${BTN_ID}, #${STATUS_ID}`).forEach((n) => (n.closest(`#${BAR_ID}`) ?? n).remove());
 
     injectStyle();
     const bar = document.createElement('div');
     bar.id = BAR_ID;
+    bar.setAttribute('role', 'region');
+    bar.setAttribute('aria-label', 'YouTube Video Collector');
+    const handle = document.createElement('button');
+    handle.id = 'yvc-drag';
+    handle.type = 'button';
+    handle.textContent = '⠿';
+    handle.title = '끌어서 옮기기';
+    handle.setAttribute('aria-label', '막대 위치 옮기기 (끌거나 화살표 키)');
     const btn = document.createElement('button');
     btn.id = BTN_ID;
     btn.type = 'button';
@@ -186,8 +241,13 @@
     status.id = STATUS_ID;
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
-    bar.append(btn, status);
-    title.after(bar);
+    bar.append(handle, btn, status);
+    document.body.append(bar);
+    makeDraggable(bar, handle);
+    chrome.storage.local.get(POS_KEY).then((got) => {
+      const pos = got?.[POS_KEY];
+      if (pos && document.body.contains(bar)) placeBar(bar, pos.x, pos.y);
+    }).catch(() => {});
     renderUi();
   }
 
@@ -303,6 +363,10 @@
       if (ui.videoId !== watchVideoId()) resetUiForNavigation();
       ensureBar();
     }, 1000);
+    window.addEventListener('resize', () => {
+      const bar = document.getElementById(BAR_ID);
+      if (bar?.style.left) { const r = bar.getBoundingClientRect(); placeBar(bar, r.left, r.top); }
+    });
     ui.videoId = watchVideoId();
     ensureBar();
   }

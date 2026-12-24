@@ -353,3 +353,21 @@ chrome.commands.onCommand.addListener(async (command) => {
     console.error('[YVC] 단축키 처리 에러:', err);
   }
 });
+
+// ──────────────────────────────────────────────────────────────
+// 설치·업데이트·새로고침 직후, 이미 열려 있던 유튜브 탭에도 content script 를 넣는다.
+// 크롬은 manifest 의 content_scripts 를 "새로 여는 페이지"에만 넣어서, 그대로 두면
+// 탭을 새로고침하기 전까지 화면 버튼이 보이지 않는다. (새 권한 없음: scripting + youtube 호스트)
+// 각 파일의 로드 가드로 두 번 넣어도 안전하다.
+// ──────────────────────────────────────────────────────────────
+async function injectIntoOpenYoutubeTabs(files) {
+  try {
+    const tabs = await chrome.tabs.query({ url: 'https://*.youtube.com/*' });
+    for (const t of tabs) {
+      if (t.discarded || t.id == null) continue;
+      chrome.scripting.executeScript({ target: { tabId: t.id }, files }).catch(() => {});
+    }
+  } catch { /* noop */ }
+}
+
+chrome.runtime.onInstalled.addListener(() => injectIntoOpenYoutubeTabs(['content.js']));
