@@ -159,6 +159,7 @@
       #${BTN_ID}:hover:not(:disabled){filter:brightness(1.1)}
       #${BTN_ID}:disabled{cursor:default;opacity:.6}
       #${BTN_ID}:focus-visible{outline:2px solid #3ea6ff;outline-offset:2px}
+      #yvc-name{font-size:12px;font-weight:500;opacity:.7;white-space:nowrap;margin-right:2px}
       #${STATUS_ID}{color:#606060;min-width:2em}
       html[dark] #${STATUS_ID}{color:#aaa}
       #${STATUS_ID}[data-state="done"]{color:#1e8e3e}
@@ -233,6 +234,9 @@
     handle.textContent = '⠿';
     handle.title = '끌어서 옮기기';
     handle.setAttribute('aria-label', '막대 위치 옮기기 (끌거나 화살표 키)');
+    const name = document.createElement('span');
+    name.id = 'yvc-name';
+    name.textContent = 'Video Collector';
     const btn = document.createElement('button');
     btn.id = BTN_ID;
     btn.type = 'button';
@@ -241,7 +245,7 @@
     status.id = STATUS_ID;
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
-    bar.append(handle, btn, status);
+    bar.append(handle, name, btn, status);
     document.body.append(bar);
     makeDraggable(bar, handle);
     chrome.storage.local.get(POS_KEY).then((got) => {
